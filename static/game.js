@@ -16,6 +16,8 @@ const stageTitles = {
   helgen_choice:"Escape from Helgen", bear_choice:"The Bear in the Tunnels",
   riverwood:"Riverwood", shop:"Alvor's Blacksmith", trader:"The Golden Claw",
   barrow_intro:"Bleak Falls Barrow", combat:"Battle", branching:"Choose Your Destiny",
+  after_wolf_quest:"The Wolf Den", after_heirloom_quest:"The Lost Heirloom",
+  after_bounty_quest:"The Bandit Bounty",
   brotherhood_choice:"The Abandoned Shack", paarthurnax:"The Throat of the World",
   sovngarde:"Sovngarde", ending:"The Saga Is Written", game_over:"Your Saga Ends"
 };
