@@ -4,6 +4,15 @@ The game rules and state live in Python; the browser supplies choices through ac
 import json
 import random
 
+# ---- Balance knobs (tune these) -------------------------------------------------
+SHOUT_DAMAGE = 40      # Fus Ro Dah damage (ignores enemy defense)
+SHOUT_COOLDOWN = 3     # your turns that must pass before the shout can be used again
+POTION_PRICE = 30      # Septims for a Healing Potion
+POTION_HEAL = 50       # health restored by a Healing Potion
+POTION_CAP = 4         # most Healing Potions you can carry
+INN_PRICE = 15         # Riverwood inn: restores health + magicka
+# ----------------------------------------------------------------------------------
+
 class Game:
     @staticmethod
     def _defaults():
@@ -13,16 +22,14 @@ class Game:
             "level": 1, "xp": 0, "xp_needed": 100,
             "hp": 100, "max_hp": 100, "mana": 50, "max_mana": 50,
             "attack": 15, "spell": 10, "defense": 5, "gold": 50,
-            "inventory": ["Sweetroll", "Healing Potion", "Magicka Potion"], "spells": ["Flames"],
+            "inventory": ["Sweetroll", "Healing Potion"], "spells": ["Flames"],
             "shouts": [], "companion": None, "location": "Helgen",
             "stormcloaks": False, "imperials": False, "dragonstone": False,
             "paarthurnax_killed": False, "archmage": False, "void_champion": False,
-            "farengar_paid": False, "retreat_to": None,
+            "farengar_paid": False, "retreat_to": None, "shout_cd": 0,
             "enemy": None, "after_combat": None, "log": [],
             "quests": {"Golden Claw": "Not started", "College of Winterhold": "Not started",
-                       "Dark Brotherhood": "Not started", "Riverwood Wolves": "Not started",
-                       "The Lost Heirloom": "Not started", "Bandit Bounty": "Not started",
-                       "Main Quest": "In progress"}
+                       "Dark Brotherhood": "Not started", "Main Quest": "In progress"}
         }
 
     def __init__(self, saved=None):
@@ -78,8 +85,38 @@ class Game:
                            "defense": defense, "gold": gold, "xp": xp}
         self.s["after_combat"] = after
         self.s["retreat_to"] = retreat  # None = no escape
+        self.s["shout_cd"] = 0         # the Voice is ready at the start of every fight
         self.s["stage"] = "combat"
         self.say(f"{name} blocks your path. Prepare for battle!")
+
+    def _potions(self):
+        return self.s["inventory"].count("Healing Potion")
+
+    def _buy_potion(self):
+        s = self.s
+        if self._potions() >= POTION_CAP:
+            self.say(f"You can't carry more than {POTION_CAP} Healing Potions.")
+        elif s["gold"] < POTION_PRICE:
+            self.say("You don't have enough Septims.")
+        else:
+            s["gold"] -= POTION_PRICE
+            s["inventory"].append("Healing Potion")
+            self.say(f"You buy a Healing Potion for {POTION_PRICE} Septims.")
+
+    def _rest(self, cost, where):
+        s = self.s
+        if s["hp"] >= s["max_hp"] and s["mana"] >= s["max_mana"]:
+            self.say("You are already fully rested.")
+        elif s["gold"] < cost:
+            self.say("You don't have enough Septims for a room.")
+        else:
+            s["gold"] -= cost
+            s["hp"], s["mana"] = s["max_hp"], s["max_mana"]
+            self.say(f"You rest {where} and wake fully restored." + (f" ({cost} Septims)" if cost else ""))
+
+    def _rested(self):
+        s = self.s
+        return s["hp"] >= s["max_hp"] and s["mana"] >= s["max_mana"]
 
     def _win_combat(self):
         e = self.s["enemy"]
@@ -151,25 +188,6 @@ class Game:
             if not s["void_champion"]:
                 self.say("You have destroyed the Dark Brotherhood leadership! You are a hero of the light.")
             self._advance("branching")
-        elif stage == "after_wolf_quest":
-            s["quests"]["Riverwood Wolves"] = "Completed"
-            s["gold"] += 40
-            s["inventory"].append("Healing Potion")
-            self.say("The Riverwood hunters thank you for clearing the wolf den. They give you 40 Septims and a Healing Potion.")
-            self._xp(60)
-            self._advance("riverwood")
-        elif stage == "after_heirloom_quest":
-            s["quests"]["The Lost Heirloom"] = "Completed"
-            s["gold"] += 75
-            self.say("You return the heirloom to its grateful owner and receive 75 Septims.")
-            self._xp(90)
-            self._advance("branching")
-        elif stage == "after_bounty_quest":
-            s["quests"]["Bandit Bounty"] = "Completed"
-            s["gold"] += 100
-            self.say("The Jarl's steward pays the 100 Septim bounty for the bandit leader.")
-            self._xp(110)
-            self._advance("branching")
         elif stage == "paarthurnax":
             self.say("At the summit of the Throat of the World, Paarthurnax reveals the path to Sovngarde.",
                      "Delphine demands that you kill the ancient dragon. The choice is yours.")
@@ -177,7 +195,7 @@ class Game:
             s["location"] = "Sovngarde"
             self.say("You pass through the portal into the glowing skies of Sovngarde.",
                      "Alduin, the World-Eater, descends upon the heroes of old!")
-            self._combat("Alduin — World-Eater", 250, 35, 20, 500, 300, "ending")
+            self._combat("Alduin — World-Eater", 280, 35, 20, 500, 300, "ending")
         elif stage == "ending":
             self._ending()
         elif stage == "game_over":
@@ -220,7 +238,8 @@ class Game:
         elif race == "High Elf":
             s["max_mana"] += 30; s["mana"] = s["max_mana"]; s["spell"] += 8
         else:
-            s["attack"] += 8; s["inventory"].append("Skooma")
+            s["attack"] += 8; s["max_hp"] += 15; s["hp"] = s["max_hp"]; s["defense"] += 1
+            s["inventory"].append("Skooma")
         if character_class == "Warrior":
             s["attack"] += 5; s["inventory"].append("Iron Sword")
         elif character_class == "Mage":
@@ -245,12 +264,17 @@ class Game:
         if stage == "riverwood": return [
             {"id":"shop","label":"Visit Alvor's blacksmith","detail":"Buy equipment or sell trinkets"},
             {"id":"trader","label":"Speak with Lucan Valerius","detail":"The Golden Claw quest"},
-            *([{"id":"wolf_quest","label":"Help the Riverwood hunters","detail":"Clear a wolf den for a reward"}] if self.s["quests"]["Riverwood Wolves"] != "Completed" else []),
+            {"id":"rest","label":"Rest at the Sleeping Giant Inn",
+             "detail":"You are already fully rested" if self._rested() else f"{INN_PRICE} gold — restores health and magicka",
+             "disabled": self._rested() or self.s["gold"] < INN_PRICE},
             {"id":"travel","label":"Travel to Whiterun","detail":"Continue the main story"},
             {"id":"stats","label":"Review character status","detail":"Inspect your character"}]
         if stage == "shop": return [
             {"id":"blade","label":"Buy Steel Blade — 50 gold","detail":"+10 attack"},
             {"id":"armor","label":"Buy Iron Armor — 40 gold","detail":"+5 defense"},
+            {"id":"potion","label":f"Buy Healing Potion — {POTION_PRICE} gold",
+             "detail":f"Restore {POTION_HEAL} health (carrying {self._potions()}/{POTION_CAP})",
+             "disabled": self._potions() >= POTION_CAP or self.s["gold"] < POTION_PRICE},
             {"id":"sell","label":"Sell your Sweetroll","detail":"+5 gold (one-time)"},
             {"id":"back","label":"Return to Riverwood","detail":""}]
         if stage == "trader": return [
@@ -264,12 +288,16 @@ class Game:
                 opts.append({"id":"college","label":"Join the College of Winterhold","detail":"The Eye of Magnus"})
             if q["Dark Brotherhood"] != "Completed":
                 opts.append({"id":"brotherhood","label":"Join the Dark Brotherhood","detail":"A contract in an abandoned shack"})
-            if q["The Lost Heirloom"] != "Completed":
-                opts.append({"id":"heirloom_quest","label":"Recover a lost heirloom","detail":"Search a draugr-haunted ruin"})
-            if q["Bandit Bounty"] != "Completed":
-                opts.append({"id":"bounty_quest","label":"Collect the bandit bounty","detail":"Track a bandit chief to their camp"})
+            opts.append({"id":"rest","label":"Rest at Breezehome","detail":"You are already fully rested" if self._rested() else "Free — restores health and magicka",
+                         "disabled": self._rested()})
+            opts.append({"id":"alchemist","label":"Visit Arcadia's Cauldron","detail":f"Buy Healing Potions (carrying {self._potions()}/{POTION_CAP})"})
             opts.append({"id":"stats","label":"Review character status","detail":"Inspect your character"})
             return opts
+        if stage == "alchemist": return [
+            {"id":"potion","label":f"Buy Healing Potion — {POTION_PRICE} gold",
+             "detail":f"Restore {POTION_HEAL} health (carrying {self._potions()}/{POTION_CAP})",
+             "disabled": self._potions() >= POTION_CAP or self.s["gold"] < POTION_PRICE},
+            {"id":"back","label":"Leave the shop","detail":"Return to the road"}]
         if stage == "brotherhood_choice": return [
             {"id":"merchant","label":"Kill the fearful merchant","detail":"Accept Astrid's test"},
             {"id":"mercenary","label":"Kill the arrogant mercenary","detail":"Accept Astrid's test"},
@@ -279,13 +307,24 @@ class Game:
             {"id":"spare_paarthurnax","label":"Spare Paarthurnax","detail":"Remain loyal to the Greybeards"}]
         if stage == "combat":
             e = self.s["enemy"]
+            s = self.s
+            n = self._potions()
             opts = [
                 {"id":"attack","label":"Strike with weapon","detail":"Physical attack"},
-                {"id":"magic","label":"Cast a spell","detail":"Costs 15 magicka"},
-                {"id":"shout","label":"Use Fus Ro Dah","detail":"40 damage; requires the shout"},
-                {"id":"potion","label":"Drink healing potion","detail":"Restore 50 health"}]
-            if "Magicka Potion" in self.s["inventory"] and self.s["mana"] < self.s["max_mana"]:
-                opts.append({"id":"magicka_potion","label":"Drink Magicka Potion","detail":"Restore up to 40 magicka"})
+                {"id":"magic","label":"Cast a spell",
+                 "detail":"Costs 15 magicka" if s["mana"] >= 15 else "Not enough magicka",
+                 "disabled": s["mana"] < 15}]
+            if "Fus Ro Dah" in s["shouts"]:
+                cd = s.get("shout_cd", 0)
+                opts.append({"id":"shout","label":"Use Fus Ro Dah",
+                             "detail": f"{SHOUT_DAMAGE} damage · ready" if cd <= 0 else
+                                       f"{SHOUT_DAMAGE} damage · recharging ({cd} turn{'s' if cd != 1 else ''})",
+                             "disabled": cd > 0})
+            opts.append({"id":"potion","label":"Drink healing potion",
+                         "detail": "No potions left" if n == 0 else
+                                   "Already at full health" if s["hp"] >= s["max_hp"] else
+                                   f"Restore {POTION_HEAL} health · {n} left",
+                         "disabled": n == 0 or s["hp"] >= s["max_hp"]})
             if self.s.get("retreat_to"):
                 opts.append({"id":"run","label":"Attempt to flee","detail":"May fail"})
             return opts
@@ -333,11 +372,7 @@ class Game:
                 self._advance("riverwood")
                 self._xp(50)
         elif stage == "riverwood":
-            if action == "wolf_quest":
-                s["quests"]["Riverwood Wolves"] = "In progress"
-                self.say("A Riverwood hunter asks you to drive the wolves from a nearby den.")
-                self._combat("Frostbite Wolf", 55, 13, 4, 15, 45, "after_wolf_quest", retreat="riverwood")
-            elif action == "shop":
+            if action == "shop":
                 self.say("Alvor wipes soot from his hands. “Need some steel? Or perhaps armor?”")
                 self._advance("shop")
             elif action == "trader":
@@ -346,6 +381,8 @@ class Game:
                 else:
                     self.say("Lucan explains that thieves took his antique Golden Claw to Bleak Falls Barrow.")
                     self._advance("trader")
+            elif action == "rest":
+                self._rest(INN_PRICE, "at the Sleeping Giant Inn")
             elif action == "travel":
                 self.say("You pack your gear and follow the road toward Whiterun.")
                 self._advance("whiterun")
@@ -360,6 +397,8 @@ class Game:
                     s["gold"] -= 40; s["defense"] += 5; s["inventory"].append("Iron Armor")
                     self.say("You purchase Iron Armor. Defense increased.")
                 else: self.say("You don't have enough Septims.")
+            elif action == "potion":
+                self._buy_potion()
             elif action == "sell":
                 # The player must actually own the item being sold. Every character
                 # starts with one Sweetroll, so this is a one-time, testable sale.
@@ -384,22 +423,25 @@ class Game:
             self._combat("Giant Frostbite Spider", 65, 14, 5, 20, 45, "barrow_complete", retreat="barrow_intro")
         elif stage == "barrow_complete":
             pass
+        elif stage == "alchemist":
+            if action == "potion":
+                self._buy_potion()
+            else:
+                s["stage"] = "branching"
+                self.say("You step back onto the road.")
         elif stage == "branching":
-            if action == "main":
+            if action == "rest":
+                self._rest(0, "in your bed at Breezehome")
+            elif action == "alchemist":
+                self.say("Arcadia looks up from her cauldron. “Potions, friend? I have just what you need.”")
+                s["stage"] = "alchemist"
+            elif action == "main":
                 self.say("You climb the seven thousand steps to High Hrothgar. The Greybeards reveal the path to Sovngarde.")
                 self._advance("paarthurnax")
             elif action == "college":
                 self.say("At the College of Winterhold, the Eye of Magnus pulses with dangerous power. Ancano's magic must be stopped.")
                 s["quests"]["College of Winterhold"] = "In progress"
-                self._combat("Magical Anomaly", 80, 18, 12, 50, 80, "after_college", retreat="branching")
-            elif action == "heirloom_quest":
-                s["quests"]["The Lost Heirloom"] = "In progress"
-                self.say("A Whiterun resident asks you to recover a family heirloom from a draugr-haunted cairn.")
-                self._combat("Cairn Draugr", 85, 19, 8, 35, 65, "after_heirloom_quest", retreat="branching")
-            elif action == "bounty_quest":
-                s["quests"]["Bandit Bounty"] = "In progress"
-                self.say("The Jarl's steward offers a bounty for a bandit leader threatening the roads.")
-                self._combat("Bandit Chief", 100, 21, 9, 50, 80, "after_bounty_quest", retreat="branching")
+                self._combat("Magical Anomaly", 100, 22, 12, 50, 80, "after_college", retreat="branching")
             elif action == "brotherhood":
                 self.say("You wake in an abandoned shack. Astrid watches from the shadows.",
                          "“Kill one of these captives, and you may join the family.”")
@@ -414,7 +456,7 @@ class Game:
                 self._xp(100); self._advance("after_brotherhood")
             elif action == "astrid":
                 self.say("You refuse the contract and draw your weapon against Astrid!")
-                self._combat("Astrid", 100, 20, 8, 150, 100, "after_brotherhood", retreat="brotherhood_choice")
+                self._combat("Astrid", 120, 24, 8, 150, 100, "after_brotherhood", retreat="brotherhood_choice")
                 s["void_champion"] = False
         elif stage == "paarthurnax":
             if action == "kill_paarthurnax":
@@ -443,8 +485,13 @@ class Game:
                 if "Fus Ro Dah" not in s["shouts"]:
                     self.say("You have not unlocked Fus Ro Dah yet.")
                     return self.result()
-                e["hp"] -= 40
-                self.say("FUS RO DAH! The Voice strikes for 40 damage.")
+                if s.get("shout_cd", 0) > 0:
+                    cd = s["shout_cd"]
+                    self.say(f"The Voice is still recharging ({cd} more turn{'s' if cd != 1 else ''}).")
+                    return self.result()
+                e["hp"] -= SHOUT_DAMAGE
+                s["shout_cd"] = SHOUT_COOLDOWN
+                self.say(f"FUS RO DAH! The Voice strikes for {SHOUT_DAMAGE} damage.")
             elif action == "potion":
                 if "Healing Potion" not in s["inventory"]:
                     self.say("You have no Healing Potions.")
@@ -453,20 +500,9 @@ class Game:
                     self.say("You are already at full health.")
                     return self.result()
                 s["inventory"].remove("Healing Potion")
-                healed = min(50, s["max_hp"] - s["hp"])
+                healed = min(POTION_HEAL, s["max_hp"] - s["hp"])
                 s["hp"] += healed
                 self.say(f"You drink a Healing Potion and restore {healed} health.")
-            elif action == "magicka_potion":
-                if "Magicka Potion" not in s["inventory"]:
-                    self.say("You have no Magicka Potions.")
-                    return self.result()
-                if s["mana"] >= s["max_mana"]:
-                    self.say("Your magicka is already full.")
-                    return self.result()
-                s["inventory"].remove("Magicka Potion")
-                restored = min(40, s["max_mana"] - s["mana"])
-                s["mana"] += restored
-                self.say(f"You drink a Magicka Potion and restore {restored} magicka.")
             elif action == "run":
                 if not s.get("retreat_to"):
                     self.say("There is no escape from this fight!")
@@ -485,12 +521,18 @@ class Game:
             else:
                 self.say("That action is not available.")
                 return self.result()
+            voice_ready = False
+            if action != "shout" and s.get("shout_cd", 0) > 0:
+                s["shout_cd"] -= 1
+                voice_ready = s["shout_cd"] == 0
             if e["hp"] <= 0:
                 self._win_combat()
                 return self.result()
             enemy_dmg = max(2, e["attack"] + random.randint(-2, 3) - s["defense"])
             s["hp"] -= enemy_dmg
             self.say(f"{e['name']} strikes back for {enemy_dmg} damage.")
+            if voice_ready and s["hp"] > 0:
+                self.say("The Voice stirs within you. Fus Ro Dah is ready.")
             if s["hp"] <= 0:
                 s["hp"] = 0
                 s["enemy"] = None
