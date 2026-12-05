@@ -51,3 +51,14 @@
   .setup-preview{flex-direction:column;text-align:center;align-items:center}
   .setup-preview-meta{align-items:center}
 }
+
+/* Divider between story messages */
+.story-log .story-divider{
+  color:#6a6558;
+  font-size:12px;
+  letter-spacing:1px;
+  text-align:center;
+  margin:18px 0 12px;
+  opacity:0.7;
+  user-select:none;
+}
