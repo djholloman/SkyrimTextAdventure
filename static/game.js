@@ -43,7 +43,15 @@ function updateSetupPreview(){
 function toast(message){const el=$("toast");el.textContent=message;el.classList.add("show");setTimeout(()=>el.classList.remove("show"),2200)}
 function appendLines(lines){
   const log=$("storyLog");
-  for(const line of (lines||[])){
+  if(!lines || !lines.length) return;
+  // Separate each new batch of story text with a divider line
+  if(log.children.length > 0){
+    const hr = document.createElement("p");
+    hr.className = "story-divider";
+    hr.textContent = "_________________________";
+    log.appendChild(hr);
+  }
+  for(const line of lines){
     const p=document.createElement("p");
     if(/^LEVEL UP|^THE SAGA IS WRITTEN/.test(line))p.className="system";
     p.textContent=line;log.appendChild(p);
