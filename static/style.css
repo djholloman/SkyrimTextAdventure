@@ -41,3 +41,53 @@
 /* ===== Unavailable choices (no magicka, shout recharging, no potion...) ===== */
 .choice:disabled{opacity:.45;cursor:not-allowed;filter:saturate(.6)}
 .choice:disabled:hover{border-color:#49504d;background:linear-gradient(120deg,#252e33,#1b2328);transform:none}
+
+/* ===== Character portraits (creation preview + sidebar) ===== */
+.setup-preview{
+  display:flex;
+  align-items:center;
+  gap:18px;
+  margin:22px 0 8px;
+  padding:14px 16px;
+  background:#10161b;
+  border:1px solid #4a5152;
+}
+.setup-badge{
+  width:86px;
+  height:86px;
+  border-radius:50%;
+  object-fit:cover;
+  border:1px solid #82704d;
+  background:#151a1d;
+  flex-shrink:0;
+}
+.setup-preview-meta{
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+  text-align:left;
+  min-width:0;
+}
+.setup-preview-meta span{
+  font:600 15px 'Cinzel',serif;
+  color:var(--gold2);
+}
+.setup-preview-meta small,
+#raceNote{
+  color:var(--muted);
+  font:italic 14px 'IM Fell English',serif;
+}
+
+/* Override the old text-rune avatar styles so the <img> shows cleanly */
+.avatar{
+  width:74px;
+  height:74px;
+  border:1px solid #82704d;
+  border-radius:50%;
+  margin:0 auto 14px;
+  display:block;
+  object-fit:cover;
+  background:#151a1d;
+  color:transparent;
+  font:0/0 a;
+}
