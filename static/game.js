@@ -24,6 +24,22 @@ const raceNotes = {
   "High Elf":"High Elves begin with greater magicka and spell power.",
   "Khajiit":"Khajiit begin with sharper attacks and a pouch of Skooma."
 };
+
+/** Map race + class to the matching portrait file under static/portraits/. */
+function portraitSrc(race, cls){
+  const r = (race || "Nord").toLowerCase().replace(/\s+/g, "_");
+  const c = (cls || "Warrior").toLowerCase();
+  return `static/portraits/${r}_${c}.png`;
+}
+
+function updateSetupPreview(){
+  const race = $("race").value;
+  const cls = $("class").value;
+  $("setupPortrait").src = portraitSrc(race, cls);
+  $("setupRaceClass").textContent = `${race} · ${cls}`;
+  $("raceNote").textContent = raceNotes[race] || "";
+}
+
 function toast(message){const el=$("toast");el.textContent=message;el.classList.add("show");setTimeout(()=>el.classList.remove("show"),2200)}
 function appendLines(lines){
   const log=$("storyLog");
@@ -41,6 +57,8 @@ function render(data, append=true){
   $("location").textContent=(s.location||"Skyrim").toUpperCase();
   $("charName").textContent=s.name;
   $("charMeta").textContent=`${s.race} · ${s.character_class}`;
+  // Keep the sidebar portrait in sync with the actual character (creation + loaded saves).
+  $("charPortrait").src = portraitSrc(s.race, s.character_class);
   $("level").textContent=s.level;$("xp").textContent=s.xp;$("xpNeeded").textContent=s.xp_needed;
   $("xpBar").style.width=Math.min(100,100*s.xp/s.xp_needed)+"%";
   $("hpText").textContent=`${s.hp} / ${s.max_hp}`;
@@ -82,6 +100,8 @@ function act(action){
     game=pyodide.runPython("game.Game()");
     $("game").classList.add("hidden");$("setup").classList.remove("hidden");
     $("storyLog").innerHTML="";$("playerName").value="Dragonborn";
+    $("race").value="Nord";$("class").value="Warrior";
+    updateSetupPreview();
     toast("A new saga awaits.");return;
   }
   const data=fromPython(game.act(action));handle(data);
@@ -100,13 +120,16 @@ async function boot(){
     $("setup").classList.remove("hidden");
     // Allow an existing local save to be loaded before creating a new character.
     $("loadBtn").disabled=false;
+    // Ensure the creation-screen portrait matches the initial select values.
+    updateSetupPreview();
   }catch(err){
     $("loadStatus").textContent="Unable to load the game engine.";
     $("loading").querySelector("p").textContent=err.message+" — check your connection and GitHub Pages deployment.";
     console.error(err);
   }
 }
-$("race").addEventListener("change",e=>$("raceNote").textContent=raceNotes[e.target.value]);
+$("race").addEventListener("change", updateSetupPreview);
+$("class").addEventListener("change", updateSetupPreview);
 $("beginBtn").addEventListener("click",()=>{
   if(!pyodide){toast("The Python engine is still loading.");return}
   const name=$("playerName").value.trim()||"Dragonborn";
