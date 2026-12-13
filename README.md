@@ -1,4 +1,4 @@
-# Skyrim: The Chronicles of the Dragonborn — GitHub Pages Edition
+# Skyrim: The Chronicles of the Dragonborn
 
 # [PLAY NOW](https://djholloman.github.io/SkyrimTextAdventure/)
 
